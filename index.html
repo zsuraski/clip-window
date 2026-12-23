@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Clip window</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#player{width:100%;height:100%;border:0;display:block}</style>
+<div id="player"></div>
+<script>
+// A muted YouTube player for use inside another page.
+// The page around it sends {clip:"load",id,at} | {clip:"seek",at} | {clip:"play"} | {clip:"pause"}
+// and gets {clip:"ready"} | {clip:"error",code} | {clip:"state",state,at,length,muted,id} back.
+const tell = (m) => parent.postMessage(m, "*");
+const validId = (id) => /^[\w-]{11}$/.test(id), secs = (v) => Math.max(0, Number(v) || 0);
+let player, id = "";
+const report = () => {
+  if (!player?.getPlayerState) return;
+  if (!player.isMuted()) player.mute();
+  tell({ clip: "state", id, state: player.getPlayerState(), at: player.getCurrentTime() || 0, length: player.getDuration() || 0, muted: player.isMuted() });
+};
+const noCaptions = () => { try { player.unloadModule("captions"); } catch (_) {} };
+window.onYouTubeIframeAPIReady = () => {
+  player = new YT.Player("player", {
+    width: "100%", height: "100%",
+    playerVars: { autoplay: 1, mute: 1, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, playsinline: 1, rel: 0, origin: location.origin },
+    events: {
+      onReady: () => { player.mute(); tell({ clip: "ready" }); setInterval(report, 500); },
+      onStateChange: () => { noCaptions(); report(); },
+      onApiChange: noCaptions,
+      onError: (e) => tell({ clip: "error", id, code: e.data }),
+    },
+  });
+};
+addEventListener("message", (e) => {
+  if (e.source !== parent || !player?.loadVideoById || !e.data) return;
+  const m = e.data;
+  if (m.clip === "load" && validId(m.id)) { id = m.id; player.mute(); player.loadVideoById({ videoId: id, startSeconds: secs(m.at) }); }
+  else if (m.clip === "seek") player.seekTo(secs(m.at), true);
+  else if (m.clip === "play") player.playVideo();
+  else if (m.clip === "pause") player.pauseVideo();
+});
+</script>
+<script src="https://www.youtube.com/iframe_api"></script>
+</html>
